@@ -2,7 +2,7 @@
 import sys
 sys.dont_write_bytecode = True
 
-import argparse, glob, hashlib, json, os, shutil, socket, subprocess, tempfile, time
+import argparse, glob, hashlib, json, os, shutil, socket, subprocess, tempfile
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from utils import *
 
@@ -242,10 +242,6 @@ def check_setup(platform=None):
         sys.exit(1)
 
 
-# how long to wait for a connected Android device to finish booting
-ANDROID_BOOT_TIMEOUT = 300
-
-
 def android_devices():
     # serial -> state for every device `adb devices` lists; only 'device' can be installed on,
     # the others are e.g. 'offline' (still booting) or 'unauthorized' (USB debugging not allowed yet)
@@ -273,32 +269,6 @@ def find_android_device(serial):
         error(f'More than one Android device is ready: {", ".join(ready)}. Fix: pick one with --device <serial>')
         sys.exit(1)
     return ready[0]
-
-
-def android_boot_completed(serial, timeout):
-    # adb can hang on a device that is going offline, so each check gets no more than the time left to wait
-    try:
-        result = subprocess.run(['adb', '-s', serial, 'shell', 'getprop', 'sys.boot_completed'],
-                                capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return False
-    return result.returncode == 0 and result.stdout.strip() == '1'
-
-
-def wait_for_android_boot(serial):
-    deadline = time.monotonic() + ANDROID_BOOT_TIMEOUT
-    waiting = False
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            error(f'{serial} did not finish booting within {ANDROID_BOOT_TIMEOUT} seconds.')
-            sys.exit(1)
-        if android_boot_completed(serial, remaining):
-            return
-        if not waiting:
-            info(f'Waiting for {serial} to finish booting ...')
-            waiting = True
-        time.sleep(min(2, max(0, deadline - time.monotonic())))
 
 
 def describe_simulators(simulators):
@@ -330,9 +300,7 @@ def find_ios_simulator(name):
 
 def find_device(platform, simulator, name=None):
     if platform == 'android':
-        device = find_android_device(name)
-        wait_for_android_boot(device)
-        return device
+        return find_android_device(name)
     elif simulator:
         device = find_ios_simulator(name)
         problem = 'No booted iOS simulator found. Fix: open the Simulator app and boot a device'
