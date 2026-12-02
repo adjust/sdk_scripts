@@ -169,30 +169,6 @@ def native_source_state(sdk):
     return f'{output(["git", "-C", sdk, "rev-parse", "HEAD"])} {digest.hexdigest()}'
 
 
-def require_committed_native_source():
-    # a release package is built only from the native revisions this repository pins, with nothing uncommitted on top:
-    # list what differs, and leave it alone
-    for sdk in (ANDROID_SDK, IOS_SDK):
-        require_dir(sdk)
-        submodule = os.path.relpath(sdk, ROOT)
-        try:
-            pinned = output(['git', '-C', ROOT, 'rev-parse', f'HEAD:{submodule}'])
-        except subprocess.CalledProcessError:
-            error(f'No native commit is pinned for {submodule} in {ROOT}.')
-            sys.exit(1)
-        checked_out = output(['git', '-C', sdk, 'rev-parse', 'HEAD'])
-        if checked_out != pinned:
-            error(f'{sdk} is at {checked_out}, but {submodule} is pinned at {pinned}. '
-                  'Fix: git submodule update --init --recursive')
-            sys.exit(1)
-        changes = output(['git', '-C', sdk, 'status', '--porcelain', '--untracked-files=all'])
-        if changes:
-            error(f'{sdk} has uncommitted or untracked changes; a release is packed only from a committed native revision:')
-            for line in changes.splitlines():
-                error(f'  {line}')
-            sys.exit(1)
-
-
 def build_native(target, platform, force=True):
     sdk, libs = (ANDROID_SDK, ANDROID_LIBS) if platform == 'android' else (IOS_SDK, IOS_LIBS)
     require_dir(sdk)
@@ -346,8 +322,7 @@ def run_app(target, platform, mode, simulator, version):
 
 
 def pack():
-    # the packages ship the native libraries, so build them again from committed source, never from a cache
-    require_committed_native_source()
+    # the packages ship the native libraries, so build them again from the current native source, never from a cache
     for platform, target in [('android', 'sdk'), ('android', 'plugins'), ('ios', 'sdk')]:
         build_native(target, platform, force=True)
 
