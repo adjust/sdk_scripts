@@ -242,71 +242,16 @@ def check_setup(platform=None):
         sys.exit(1)
 
 
-def android_devices():
-    # serial -> state for every device `adb devices` lists; only 'device' can be installed on,
-    # the others are e.g. 'offline' (still booting) or 'unauthorized' (USB debugging not allowed yet)
-    devices = {}
-    for line in output(['adb', 'devices']).splitlines()[1:]:
-        fields = line.split()
-        if len(fields) >= 2:
-            devices[fields[0]] = fields[1]
-    return devices
-
-
-def find_android_device(serial):
-    devices = android_devices()
-    ready = [name for name, state in devices.items() if state == 'device']
-    not_ready = [f'{name} ({state})' for name, state in devices.items() if state != 'device']
-    if serial:
-        if serial not in ready:
-            error(f'Android device {serial} is not ready: {devices.get(serial, "not connected")}.')
-            sys.exit(1)
-        return serial
-    if not ready:
-        error('No connected Android device is ready.' + (f' Not ready: {", ".join(not_ready)}' if not_ready else ''))
-        sys.exit(1)
-    if len(ready) > 1:
-        error(f'More than one Android device is ready: {", ".join(ready)}. Fix: pick one with --device <serial>')
-        sys.exit(1)
-    return ready[0]
-
-
-def describe_simulators(simulators):
-    return ', '.join(f'{simulator["name"]} on {simulator["runtime"]} ({simulator["udid"]})' for simulator in simulators) or 'none'
-
-
-def find_ios_simulator(name):
-    # the booted simulator to run on: the one named (by name or UDID), or the only one booted
-    booted = json.loads(output(['xcrun', 'simctl', 'list', 'devices', 'booted', '--json']))['devices']
-    simulators = [{**simulator, 'runtime': runtime.rsplit('.', 1)[-1]}
-                  for runtime, devices in booted.items() for simulator in devices]
-    if name:
-        matches = [simulator for simulator in simulators if name in (simulator['name'], simulator['udid'])]
-        if not matches:
-            error(f'No booted iOS simulator is named {name}. Booted: {describe_simulators(simulators)}')
-            sys.exit(1)
-        if len(matches) > 1:
-            # the same name can be booted on several runtimes: only the UDID says which one is meant
-            error(f'More than one booted iOS simulator is named {name}: {describe_simulators(matches)}. '
-                  'Fix: pick one with --device <UDID>')
-            sys.exit(1)
-        return matches[0]['udid']
-    if len(simulators) > 1:
-        error(f'More than one iOS simulator is booted: {describe_simulators(simulators)}. '
-              'Fix: pick one with --device <name or UDID>')
-        sys.exit(1)
-    return simulators[0]['udid'] if simulators else None
-
-
-def find_device(platform, simulator, name=None):
+def find_device(platform, simulator):
     if platform == 'android':
-        return find_android_device(name)
+        device = output(['adb', 'devices']).splitlines()[1:]
+        problem = 'No connected Android device found.'
     elif simulator:
-        device = find_ios_simulator(name)
+        booted = json.loads(output(['xcrun', 'simctl', 'list', 'devices', 'booted', '--json']))['devices']
+        device = next((device['udid'] for runtime in booted.values() for device in runtime), None)
         problem = 'No booted iOS simulator found. Fix: open the Simulator app and boot a device'
     else:
-        # devicectl checks a named device itself when installing
-        device = name or connected_ios_device()
+        device = connected_ios_device()
         problem = 'No connected iOS device found.'
     if not device:
         error(problem)
@@ -356,7 +301,7 @@ def build_ios_app(project, build):
     return app_bundle
 
 
-def run_app(target, platform, mode, simulator, version, device_name=None):
+def run_app(target, platform, mode, simulator, version):
     app = APPS[target]
     plain = '{platform}' in app['project']
     project = app['project'].format(net='-Net10' if version == 'net10' else '', platform=platform.capitalize())
@@ -374,16 +319,15 @@ def run_app(target, platform, mode, simulator, version, device_name=None):
             build.append(f'-p:TestServerIp={ip}')
 
     # look for the device first: without one the .NET build runs to the end before the run fails
-    device = find_device(platform, simulator, device_name)
+    device = find_device(platform, simulator)
     for native in app.get('native', {}).get(platform, []):
         build_native(native, platform, force=False)
     use_dotnet(version)
 
     if platform == 'android':
-        # name the device everywhere: with more than one connected, adb and the Run target refuse to pick
-        run(['adb', '-s', device, 'uninstall', PACKAGE], allow_failure=True)
-        info(f'Building and running the app on {device} ...')
-        run(build + ['-t:Run', f'-p:AdbTarget=-s {device}'])
+        run(['adb', 'uninstall', PACKAGE], allow_failure=True)
+        info('Building and running the app ...')
+        run(build + ['-t:Run'])
         return
 
     runtime = 'iossimulator-arm64' if simulator else 'ios-arm64'
@@ -428,10 +372,8 @@ def main():
                '  ./maui.py build-native plugins android\n'
                '  ./maui.py build-native test-library ios\n'
                '  ./maui.py run example-app android\n'
-               '  ./maui.py run example-app android --device emulator-5554\n'
                '  ./maui.py run test-app ios\n'
                '  ./maui.py run test-app ios --simulator\n'
-               '  ./maui.py run test-app ios --simulator --device "iPhone 17 Pro"\n'
                '  ./maui.py run example-app android release --net10\n'
                '  ./maui.py run nuget-example-app ios\n'
                '  ./maui.py run dotnet-example-app android\n'
@@ -443,8 +385,6 @@ def main():
     parser.add_argument('platform', nargs='?', choices=['android', 'ios'])
     parser.add_argument('mode', nargs='?', default='debug', choices=['debug', 'release'])
     parser.add_argument('--simulator', action='store_true', help='run on the booted simulator instead of a connected device')
-    parser.add_argument('--device', help='the device to run on when more than one is available: an Android serial, '
-                                         'an iOS simulator name or UDID (with --simulator) or an iOS device UDID')
     parser.add_argument('--net10', action='store_true', help='build the app with .NET 10 instead of .NET 8')
     args = parser.parse_args()
 
@@ -467,14 +407,12 @@ def main():
         parser.error('--simulator applies to running an app on ios only')
     if args.net10 and args.target.startswith('dotnet-'):
         parser.error('the plain .NET apps are .NET 8 only')
-    if args.device and args.action != 'run':
-        parser.error('--device applies to running an app only')
 
     check_setup(args.platform)
     if args.action == 'build-native':
         build_native(args.target, args.platform)
     else:
-        run_app(args.target, args.platform, args.mode, args.simulator, 'net10' if args.net10 else 'net8', args.device)
+        run_app(args.target, args.platform, args.mode, args.simulator, 'net10' if args.net10 else 'net8')
 
 
 if __name__ == '__main__':
