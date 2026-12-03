@@ -2,7 +2,7 @@
 import sys
 sys.dont_write_bytecode = True
 
-import argparse, glob, json, os, shutil, socket, subprocess, tempfile
+import argparse, glob, hashlib, json, os, shutil, socket, subprocess, tempfile
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from utils import *
 
@@ -153,18 +153,34 @@ def build_ios(target):
         info(f'{built} -> {destination}')
 
 
+def native_source_state(sdk):
+    # what a native build is made from: the checked-out commit, uncommitted changes to tracked files and
+    # the contents of untracked files Git does not ignore (new sources); ignored files, such as build output, don't count
+    digest = hashlib.sha256(subprocess.check_output(['git', '-C', sdk, 'diff', 'HEAD', '--binary']))
+    untracked = subprocess.check_output(['git', '-C', sdk, 'ls-files', '--others', '--exclude-standard', '-z'])
+    for path in sorted(filter(None, untracked.split(b'\0'))):
+        full = os.path.join(sdk, os.fsdecode(path))
+        digest.update(path + b'\0')
+        if os.path.islink(full):
+            digest.update(os.fsencode(os.readlink(full)))
+        else:
+            with open(full, 'rb') as file:
+                digest.update(file.read())
+    return f'{output(["git", "-C", sdk, "rev-parse", "HEAD"])} {digest.hexdigest()}'
+
+
 def build_native(target, platform, force=True):
     sdk, libs = (ANDROID_SDK, ANDROID_LIBS) if platform == 'android' else (IOS_SDK, IOS_LIBS)
     require_dir(sdk)
 
-    # native builds take minutes, so `run` and `pack` repeat one only when the native submodule has moved
-    # since the last build or its output is gone; `build-native` always builds
+    # native builds take minutes, so `run` repeats one only when the native source has changed since the last
+    # build (a new submodule commit, an edit or a new untracked file) or its output is gone; `build-native` always builds
     name = f'{platform}-{target}'
-    state = f'{target} {output(["git", "-C", sdk, "rev-parse", "HEAD"])}'
+    state = f'{target} {native_source_state(sdk)}'
     stamp = f'{ARTIFACTS}/native/{name}'
     built = all(os.path.exists(path) for path in libs[target].values())
     if not force and built and os.path.isfile(stamp) and open(stamp).read() == state:
-        info(f'Native {name} is already built from the current submodule commit.')
+        info(f'Native {name} is already built from the current native source.')
         return
 
     build_android(target) if platform == 'android' else build_ios(target)
@@ -240,6 +256,22 @@ def local_packages():
     return f'-p:RestoreAdditionalProjectSources={PACKAGES}'
 
 
+def build_ios_app(project, build):
+    # build, and ask the iOS SDK where this very build put the app bundle (_AppBundlePath, relative to the project):
+    # other target frameworks may have left older bundles next to it. -getProperty needs an explicit -t:Build,
+    # or MSBuild only evaluates the project; -getResultOutputFile keeps the build log on the console
+    with tempfile.TemporaryDirectory() as temp:
+        result = f'{temp}/app-bundle-path'
+        run(build + ['-t:Build', '-getProperty:_AppBundlePath', f'-getResultOutputFile:{result}'])
+        with open(result) as file:
+            bundle = file.read().strip()
+    app_bundle = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(project)), bundle)) if bundle else None
+    if not app_bundle or not os.path.isdir(app_bundle):
+        error(f'The build did not produce an .app bundle (reported: {bundle or "nothing"}).')
+        sys.exit(1)
+    return app_bundle
+
+
 def run_app(target, platform, mode, simulator, version):
     app = APPS[target]
     plain = '{platform}' in app['project']
@@ -270,26 +302,22 @@ def run_app(target, platform, mode, simulator, version):
     runtime = 'iossimulator-arm64' if simulator else 'ios-arm64'
     info('Building the app ...')
     # the .NET 10 iOS workload builds apps only with the one Xcode version it was released for, unless told otherwise
-    run(build + [f'-p:RuntimeIdentifier={runtime}', '-p:ValidateXcodeVersion=false'])
-    name = os.path.splitext(os.path.basename(project))[0]
-    built = glob.glob(f'{ARTIFACTS}/{name}/bin/{config}/*/{runtime}/*.app')
-    if not built:
-        error('The build did not produce an .app bundle.')
-        sys.exit(1)
+    app_bundle = build_ios_app(project, build + [f'-p:RuntimeIdentifier={runtime}', '-p:ValidateXcodeVersion=false'])
 
     # .NET deploys through mlaunch, which lags behind new Xcode and iOS versions, so install ourselves
     info(f'Installing and launching on {device} ...')
     if simulator:
-        run(['xcrun', 'simctl', 'install', device, built[0]])
+        run(['xcrun', 'simctl', 'install', device, app_bundle])
         run(['xcrun', 'simctl', 'launch', '--terminate-running-process', device, PACKAGE])
     else:
-        run(['xcrun', 'devicectl', 'device', 'install', 'app', '--device', device, built[0]])
+        run(['xcrun', 'devicectl', 'device', 'install', 'app', '--device', device, app_bundle])
         run(['xcrun', 'devicectl', 'device', 'process', 'launch', '--terminate-existing', '--device', device, PACKAGE])
 
 
 def pack():
+    # the packages ship the native libraries, so build them again from the current native source, never from a cache
     for platform, target in [('android', 'sdk'), ('android', 'plugins'), ('ios', 'sdk')]:
-        build_native(target, platform, force=False)
+        build_native(target, platform, force=True)
 
     # every package carries both the .NET 8 and the .NET 10 build
     for version in DOTNET:
