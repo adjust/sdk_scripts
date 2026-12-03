@@ -252,7 +252,7 @@ def adobe_air_make_sample_cert():
 
 def adobe_air_package_apk_file():
     debug_blue('Packaging APK file, please wait ...')
-    command = 'adt -package -target apk-debug -storetype pkcs12 -keystore sampleCert.pfx Main.apk Main-app.xml Main.swf -extdir lib'
+    command = 'adt -package -target apk-debug -arch armv8 -storetype pkcs12 -keystore sampleCert.pfx Main.apk Main-app.xml Main.swf -extdir lib'
     debug_blue('Executing: [{0}] ...'.format(command))
     os.system('echo pass|{0}'.format(command))
     debug_blue('Packaging APK file done.')

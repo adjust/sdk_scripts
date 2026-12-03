@@ -1,3 +1,4 @@
+import os, re
 from utils import *
 
 dir_root = get_root_dir()
@@ -184,3 +185,52 @@ def build_ane_test():
     copy_file('{0}/extension.xml'.format(dir_plugin_src), '{0}/extension.xml'.format(dir_plugin_build))
     change_dir(dir_plugin_build)
     adobe_air_adt_test(dir_root, dir_plugin_build, version)
+
+# Build ANEs of the plugins from the 'plugins' directory. A plugin is an ActionScript stub class and an
+# empty Android extension whose platform options add the Google libraries as Gradle dependencies.
+def build_ane_plugins():
+    path_air_sdk = get_env_variable('AIR_SDK_PATH')
+    dir_plugins  = '{0}/plugins'.format(dir_root)
+
+    for plugin in sorted(os.listdir(dir_plugins)):
+        dir_plugin = '{0}/{1}'.format(dir_plugins, plugin)
+        if not os.path.isdir(dir_plugin):
+            continue
+
+        # Extension ID, name and version are taken from the extension descriptor.
+        descriptor     = open('{0}/extension.xml'.format(dir_plugin)).read()
+        package        = re.search('<id>(.*)</id>', descriptor).group(1)
+        name           = re.search('<nativeLibrary>(.*)\\.jar</nativeLibrary>', descriptor).group(1)
+        version_plugin = re.search('<versionNumber>(.*)</versionNumber>', descriptor).group(1)
+        file_ane       = '{0}-{1}.ane'.format(name, version_plugin)
+        file_swc       = 'build/{0}.swc'.format(name)
+
+        debug_green('Building {0} ...'.format(file_ane))
+        change_dir(dir_plugin)
+        recreate_dir('build')
+        recreate_dir('build/Android')
+        recreate_dir('build/default')
+        recreate_dir('build/classes')
+
+        execute_command(['{0}/bin/compc'.format(path_air_sdk), '-source-path', 'src', '-external-library-path',
+            '{0}/frameworks/libs/air/airglobal.swc'.format(path_air_sdk), '-include-classes', '{0}.{1}'.format(package, name),
+            '-output', file_swc])
+        adobe_air_unzip('build/Android', file_swc)
+        adobe_air_unzip('build/default', file_swc)
+
+        execute_command(['javac', '--release', '8', '-Xlint:-options', '-cp',
+            '{0}/lib/android/FlashRuntimeExtensions.jar'.format(path_air_sdk), '-d', 'build/classes',
+            'android/src/{0}/{1}Extension.java'.format(package.replace('.', '/'), name)])
+        execute_command(['jar', 'cf', 'build/Android/{0}.jar'.format(name), '-C', 'build/classes', '.'])
+
+        execute_command(['{0}/bin/adt'.format(path_air_sdk), '-package', '-target', 'ane', '{0}/{1}'.format(dir_root, file_ane),
+            'extension.xml', '-swc', file_swc,
+            '-platform', 'Android-ARM', '-C', 'build/Android', '.', '-platformoptions', 'platformoptions_android.xml',
+            '-platform', 'Android-ARM64', '-C', 'build/Android', '.', '-platformoptions', 'platformoptions_android.xml',
+            '-platform', 'Android-x86', '-C', 'build/Android', '.', '-platformoptions', 'platformoptions_android.xml',
+            '-platform', 'default', '-C', 'build/default', '.'])
+
+        # Example and test apps use the plugins.
+        for dir_app_lib in ['{0}/example/lib'.format(dir_root), '{0}/test/app/lib'.format(dir_root)]:
+            remove_files_with_pattern('{0}-*.*.*.ane'.format(name), dir_app_lib)
+            copy_file('{0}/{1}'.format(dir_root, file_ane), '{0}/{1}'.format(dir_app_lib, file_ane))

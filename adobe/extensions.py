@@ -1,5 +1,12 @@
 from utils import *
 
+# the native projects are still on iOS 12.0, which Xcode 27 rejects; an xcconfig passed through the
+# environment also reaches the xcodebuild calls that the native build script makes on its own
+xcconfig = tempfile.NamedTemporaryFile('w', suffix='.xcconfig')
+xcconfig.write('IPHONEOS_DEPLOYMENT_TARGET = 15.0\n')
+xcconfig.flush()
+os.environ['XCODE_XCCONFIG_FILE'] = xcconfig.name
+
 dir_root = get_root_dir()
 
 # ------------------------------------------------------------------
@@ -85,7 +92,7 @@ def build_extension_test_android(build_mode='release'):
     dir_src_test            = '{0}/ext/android/sdk/Adjust/tests/test-library/src/main/java/com/adjust/test'.format(dir_root)
     dir_src_jar             = '{0}/extension/build/intermediates/aar_main_jar/{1}/sync{2}LibJars'.format(dir_bld_extension, build_mode, build_mode.capitalize())
     # dir_src_jar             = '{0}/extension/build/intermediates/aar_main_jar/{1}/syncDebugLibJars'.format(dir_bld_extension, build_mode)
-    dir_src_test_options    = '{0}/ext/android/sdk/Adjust/tests/test-options/build/intermediates/aar_main_jar/{1}'.format(dir_root, build_mode)
+    dir_src_test_options    = '{0}/ext/android/sdk/Adjust/tests/test-options/build/intermediates/aar_main_jar/{1}/sync{2}LibJars'.format(dir_root, build_mode, build_mode.capitalize())
 
     # Update Android test extension souce files from SDK extension directory.
     debug_green('Update all Android SDK test library source files in the extension source directory ...')
@@ -144,10 +151,6 @@ def build_extension_sdk_ios(build_mode='release'):
     dir_src_extension   = '{0}/src/AdjustExtension'.format(dir_ext)
 
     # Remove static AdjustSdk.framework.
-    debug_green('Removing existing static AdjustSdk.framework ...')
-    recreate_dir('{0}/Frameworks/Static'.format(dir_sdk))
-
-    # Rebuild static AdjustSdk.framework.
     debug_green('Rebuilding static AdjustSdk.framework in {0} mode ...'.format(build_mode))
     change_dir(dir_sdk)
     # xcode_rebuild('AdjustStatic', build_mode.capitalize())
@@ -158,28 +161,28 @@ def build_extension_sdk_ios(build_mode='release'):
     execute_command([
         'rm',
         '-rf',
-        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework/AdjustSdk'.format(dir_sdk)])
+        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework/AdjustSdk'.format(dir_sdk)])
     execute_command([
         'rm',
         '-rf',
-        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework/Headers'.format(dir_sdk)])
+        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework/Headers'.format(dir_sdk)])
     execute_command([
         'mv',
-        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework/Versions/A/Headers'.format(dir_sdk),
-        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework/Headers'.format(dir_sdk)])
+        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework/Versions/A/Headers'.format(dir_sdk),
+        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework/Headers'.format(dir_sdk)])
     execute_command([
         'mv',
-        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework/Versions/A/AdjustSdk'.format(dir_sdk),
-        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework/AdjustSdk'.format(dir_sdk)])
+        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework/Versions/A/AdjustSdk'.format(dir_sdk),
+        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework/AdjustSdk'.format(dir_sdk)])
     execute_command([
         'rm',
         '-rf',
-        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework/Versions'.format(dir_sdk)])
+        '{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework/Versions'.format(dir_sdk)])
 
     # Copy static AdjustSdk.framework to it's destination.
     debug_green('Copying static AdjustSdk.framework to destinations ...')
-    copy_dir_content('{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework'.format(dir_sdk), '{0}/include/Adjust/AdjustSdk.framework'.format(dir_src_extension))
-    copy_dir_content('{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static/AdjustSdk.framework'.format(dir_sdk), '{0}/AdjustSdk.framework'.format(dir_ext))
+    copy_dir_content('{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework'.format(dir_sdk), '{0}/include/Adjust/AdjustSdk.framework'.format(dir_src_extension))
+    copy_dir_content('{0}/sdk_distribution/frameworks-static/AdjustSdk-iOS-Static-framework/AdjustSdk.framework'.format(dir_sdk), '{0}/AdjustSdk.framework'.format(dir_ext))
 
     # Build iOS extension .a library.
     debug_green('Building Adobe AIR iOS SDK extension .a library and outputing it to {0} ...'.format(dir_ext))
@@ -201,7 +204,7 @@ def build_extension_test_ios(build_mode='release'):
     dir_src_extension   = '{0}/test/plugin/ios/src/AdjustTestExtension'.format(dir_root)
     dir_test_lib        = '{0}/sdk/AdjustTests/AdjustTestLibrary'.format(dir_ext)
     # dir_frameworks      = '{0}/sdk/Frameworks/Static'.format(dir_ext)
-    dir_frameworks      = '{0}/sdk/sdk_distribution/test-static-framework'.format(dir_ext)
+    dir_frameworks      = '{0}/sdk/sdk_distribution/test-static-framework-device'.format(dir_ext)
 
     # Remove static AdjustTestLibrary.framework.
     debug_green('Removing existing static AdjustTestLibrary.framework ...')

@@ -28,6 +28,7 @@ usage_message = """List of potential commands that can be executed:
                      adobe build-extension test ios release
                      adobe build-ane sdk
                      adobe build-ane test
+                     adobe build-ane plugins
                      adobe run-app example android
                      adobe run-app example ios
                      adobe run-app test android
@@ -57,7 +58,7 @@ if build_object != 'build-extension' and build_object != 'build-ane' and build_o
     error('Error. Invalid parameter [build_object] passed: {0}'.format(build_object))
     debug(usage_message)
     exit()
-if app_type != 'sdk' and app_type != 'test' and app_type != 'example':
+if app_type != 'sdk' and app_type != 'test' and app_type != 'example' and app_type != 'plugins':
     error('Error. Invalid parameter [app_type] passed: {0}'.format(app_type))
     debug(usage_message)
     exit()
@@ -91,6 +92,8 @@ try:
             extension.build_extension_test_android_debug()
             extension.build_extension_test_ios_debug()
             ane.build_ane_test()
+        elif app_type == 'plugins':
+            ane.build_ane_plugins()
     # ------------------------------------------------------------------
     # Run example or test app.
     # ------------------------------------------------------------------
