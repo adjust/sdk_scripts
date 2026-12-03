@@ -14,7 +14,6 @@ def build_ane_sdk():
     # Check for presence of submodule directories.
     debug_green('Checking for presence of submodules directories ...')
     check_submodule_dir('iOS', dir_ext_ios + '/sdk')
-    check_submodule_dir('Android', dir_ext_android + '/sdk')
 
     # Go to root directory.
     debug_green('Moving to root directory ...')
@@ -34,54 +33,15 @@ def build_ane_sdk():
 
     # Recreate build directories.
     recreate_dir('{0}/Android'.format(dir_build))
-    recreate_dir('{0}/Android/libs'.format(dir_build))
-    recreate_dir('{0}/Android/libs/armeabi-v7a'.format(dir_build))
-    recreate_dir('{0}/Android/libs/arm64-v8a'.format(dir_build))
-    recreate_dir('{0}/Android/libs/x86'.format(dir_build))
-    recreate_dir('{0}/Android/libs/x86_64'.format(dir_build))
-
     recreate_dir('{0}/Android64'.format(dir_build))
-    recreate_dir('{0}/Android64/libs'.format(dir_build))
-    recreate_dir('{0}/Android64/libs/armeabi-v7a'.format(dir_build))
-    recreate_dir('{0}/Android64/libs/arm64-v8a'.format(dir_build))
-    recreate_dir('{0}/Android64/libs/x86'.format(dir_build))
-    recreate_dir('{0}/Android64/libs/x86_64'.format(dir_build))
-
     recreate_dir('{0}/Android-x86'.format(dir_build))
-    recreate_dir('{0}/Android-x86/libs'.format(dir_build))
-    recreate_dir('{0}/Android-x86/libs/armeabi-v7a'.format(dir_build))
-    recreate_dir('{0}/Android-x86/libs/arm64-v8a'.format(dir_build))
-    recreate_dir('{0}/Android-x86/libs/x86'.format(dir_build))
-    recreate_dir('{0}/Android-x86/libs/x86_64'.format(dir_build))
-
     recreate_dir('{0}/iOS'.format(dir_build))
     recreate_dir('{0}/iOS-x86'.format(dir_build))
 
     # Copy generated files into build directories.
-    # copy_file('{0}/adjust-android.aar'.format(dir_ext_android), '{0}/Android/adjust-android.aar'.format(dir_build))
-    # copy_file('{0}/adjust-android.aar'.format(dir_ext_android), '{0}/Android64/adjust-android.aar'.format(dir_build))
-    # copy_file('{0}/adjust-android.aar'.format(dir_ext_android), '{0}/Android-x86/adjust-android.aar'.format(dir_build))
     copy_file('{0}/adjust-android.jar'.format(dir_ext_android), '{0}/Android/adjust-android.jar'.format(dir_build))
     copy_file('{0}/adjust-android.jar'.format(dir_ext_android), '{0}/Android64/adjust-android.jar'.format(dir_build))
     copy_file('{0}/adjust-android.jar'.format(dir_ext_android), '{0}/Android-x86/adjust-android.jar'.format(dir_build))
-    # copy_file('{0}/adjust-android-signature.aar'.format(dir_ext_android), '{0}/Android/adjust-android-signature.aar'.format(dir_build))
-    # copy_file('{0}/adjust-android-signature.aar'.format(dir_ext_android), '{0}/Android64/adjust-android-signature.aar'.format(dir_build))
-    # copy_file('{0}/adjust-android-signature.aar'.format(dir_ext_android), '{0}/Android-x86/adjust-android-signature.aar'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/classes.jar'.format(dir_ext_android), '{0}/Android/adjust-android-signature.jar'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/classes.jar'.format(dir_ext_android), '{0}/Android64/adjust-android-signature.jar'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/classes.jar'.format(dir_ext_android), '{0}/Android-X86/adjust-android-signature.jar'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/armeabi-v7a/libsigner.so'.format(dir_ext_android), '{0}/Android/libs/armeabi-v7a/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/arm64-v8a/libsigner.so'.format(dir_ext_android), '{0}/Android/libs/arm64-v8a/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/x86/libsigner.so'.format(dir_ext_android), '{0}/Android/libs/x86/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/x86_64/libsigner.so'.format(dir_ext_android), '{0}/Android/libs/x86_64/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/armeabi-v7a/libsigner.so'.format(dir_ext_android), '{0}/Android64/libs/armeabi-v7a/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/arm64-v8a/libsigner.so'.format(dir_ext_android), '{0}/Android64/libs/arm64-v8a/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/x86/libsigner.so'.format(dir_ext_android), '{0}/Android64/libs/x86/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/x86_64/libsigner.so'.format(dir_ext_android), '{0}/Android64/libs/x86_64/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/armeabi-v7a/libsigner.so'.format(dir_ext_android), '{0}/Android-x86/libs/armeabi-v7a/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/arm64-v8a/libsigner.so'.format(dir_ext_android), '{0}/Android-x86/libs/arm64-v8a/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/x86/libsigner.so'.format(dir_ext_android), '{0}/Android-x86/libs/x86/libsigner.so'.format(dir_build))
-    copy_file('{0}/adjust-android-signature/jni/x86_64/libsigner.so'.format(dir_ext_android), '{0}/Android-x86/libs/x86_64/libsigner.so'.format(dir_build))
     copy_file('{0}/libAdjustExtension.a'.format(dir_ext_ios), '{0}/iOS/libAdjustExtension.a'.format(dir_build))
     copy_dir_content('{0}/AdjustSdk.framework'.format(dir_ext_ios), '{0}/iOS/AdjustSdk.framework'.format(dir_build))
     # copy_dir_content('{0}/AdjustSigSdk.framework'.format(dir_ext_ios), '{0}/iOS/AdjustSigSdk.framework'.format(dir_build))
