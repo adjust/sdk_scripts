@@ -46,7 +46,7 @@ def build_android_jar(module, mode):
     copy_file(f'{jars}/classes.jar', f'{ROOT}/test/android/plugin/libs/adjust-{module}.jar')
 
 
-def build_ios(target):
+def build_ios(target, simulator=False):
     require_dir(IOS_SDK)
     framework, out = IOS_LIBS[target]
     name = os.path.basename(framework).replace('.framework', '')
@@ -61,6 +61,10 @@ def build_ios(target):
         if target == 'sdk':
             change_dir(IOS_SDK)
             run(['./scripts/build_frameworks.sh', '-fs', '-ios'], env=env)
+            if simulator:
+                # the native script builds its simulator slice for Intel only
+                run(['xcodebuild', '-project', 'Adjust.xcodeproj', '-target', 'AdjustSdkStatic', '-configuration', 'Release',
+                     '-sdk', 'iphonesimulator', '-arch', 'arm64', '-arch', 'x86_64', 'build'], env=env)
         else:
             change_dir(f'{IOS_SDK}/AdjustTests/AdjustTestLibrary')
             run(['xcodebuild', '-project', 'AdjustTestLibrary.xcodeproj', '-target', 'AdjustTestLibraryStatic',
@@ -82,22 +86,29 @@ def build_test_library(platform, mode):
         build_ios('test-library')
 
 
-def build_wrapper(platform):
+def build_wrapper(platform, simulator=False):
     if platform == 'android':
         info('Building the Android plugin ...')
         change_dir(f'{ROOT}/plugin/android')
         run(['./gradlew', 'plugin:clean', 'plugin:assemble'])
         jar = f'{ROOT}/plugin/android/plugin/build/intermediates/aar_main_jar/release/syncReleaseLibJars/classes.jar'
-        for out in ['dist', 'plugin/android/app/libs', 'test/android/app/libs']:
+        for out in ['dist/android', 'plugin/android/app/libs', 'test/android/app/libs']:
             copy_file(jar, f'{ROOT}/{out}/plugin.adjust.jar')
         return
 
-    build_ios('sdk')
+    build_ios('sdk', simulator)
     info('Building the iOS plugin ...')
     change_dir(f'{ROOT}/plugin/ios')
     run(['xcodebuild', '-project', 'Plugin.xcodeproj', '-target', 'plugin_adjust', '-configuration', 'Release', 'clean', 'build'])
-    for out in ['dist', 'plugin/ios', 'test/ios']:
+    for out in ['dist/iphone', 'plugin/ios', 'test/ios']:
         copy_file(f'{ROOT}/plugin/ios/build/Release-iphoneos/libplugin_adjust.a', f'{ROOT}/{out}/libplugin_adjust.a')
+    if simulator:
+        # the plugin carries the native SDK inside, so the simulator build swaps in the native simulator library
+        native = f'{IOS_SDK}/sdk_distribution/AdjustSdkStatic/iphonesimulator/AdjustSdk.framework/Versions/A/AdjustSdk'
+        run(['xcodebuild', '-project', 'Plugin.xcodeproj', '-target', 'plugin_adjust', '-configuration', 'Release',
+             '-sdk', 'iphonesimulator', '-arch', 'arm64', '-arch', 'x86_64',
+             'EXCLUDED_SOURCE_FILE_NAMES=AdjustSdk.a', f'OTHER_LIBTOOLFLAGS={native}', 'clean', 'build'])
+        copy_file(f'{ROOT}/plugin/ios/build/Release-iphonesimulator/libplugin_adjust.a', f'{ROOT}/dist/iphone-sim/libplugin_adjust.a')
 
 
 def build_test_plugin(platform):
@@ -180,7 +191,7 @@ def main():
             parser.error('build-wrapper takes no target or platform')
         check_setup()
         build_wrapper('android')
-        build_wrapper('ios')
+        build_wrapper('ios', simulator=True)
         return
 
     if not args.target or not args.platform:
