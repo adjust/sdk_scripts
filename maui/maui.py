@@ -218,7 +218,10 @@ def check_setup(platform=None):
         sys.exit(1)
 
 
-def find_device(platform, simulator):
+def find_device(platform, simulator, chosen=None):
+    if chosen:
+        # adb, simctl and devicectl report a device they don't know themselves
+        return chosen
     if platform == 'android':
         device = output(['adb', 'devices']).splitlines()[1:]
         problem = 'No connected Android device found.'
@@ -272,7 +275,7 @@ def build_ios_app(project, build):
     return app_bundle
 
 
-def run_app(target, platform, mode, simulator, version):
+def run_app(target, platform, mode, simulator, version, chosen_device=None):
     app = APPS[target]
     plain = '{platform}' in app['project']
     project = app['project'].format(net='-Net10' if version == 'net10' else '', platform=platform.capitalize())
@@ -288,15 +291,17 @@ def run_app(target, platform, mode, simulator, version):
         build.append(f'-p:TestServerIp={local_ip()}')
 
     # look for the device first: without one the .NET build runs to the end before the run fails
-    device = find_device(platform, simulator)
+    device = find_device(platform, simulator, chosen_device)
     for native in app.get('native', {}).get(platform, []):
         build_native(native, platform, force=False)
     use_dotnet(version)
 
     if platform == 'android':
-        run(['adb', 'uninstall', PACKAGE], allow_failure=True)
+        # adb and the Run target use the only connected device themselves, so name one only when asked to
+        serial = ['-s', chosen_device] if chosen_device else []
+        run(['adb', *serial, 'uninstall', PACKAGE], allow_failure=True)
         info('Building and running the app ...')
-        run(build + ['-t:Run'])
+        run(build + ['-t:Run'] + ([f'-p:AdbTarget=-s {chosen_device}'] if chosen_device else []))
         return
 
     runtime = 'iossimulator-arm64' if simulator else 'ios-arm64'
@@ -342,6 +347,7 @@ def main():
                '  ./maui.py run example-app android\n'
                '  ./maui.py run test-app ios\n'
                '  ./maui.py run test-app ios --simulator\n'
+               '  ./maui.py run test-app android --device emulator-5556\n'
                '  ./maui.py run example-app android release --net10\n'
                '  ./maui.py run nuget-example-app ios\n'
                '  ./maui.py run dotnet-example-app android\n'
@@ -353,9 +359,13 @@ def main():
     parser.add_argument('platform', nargs='?', choices=['android', 'ios'])
     parser.add_argument('mode', nargs='?', default='debug', choices=['debug', 'release'])
     parser.add_argument('--simulator', action='store_true', help='run on the booted simulator instead of a connected device')
+    parser.add_argument('--device', help='run on this device instead of the one found: an Android serial, '
+                                         'or an iOS simulator or device UDID')
     parser.add_argument('--net10', action='store_true', help='build the app with .NET 10 instead of .NET 8')
     args = parser.parse_args()
 
+    if args.device and args.action != 'run':
+        parser.error('--device applies to running an app only')
     if args.action == 'pack':
         if args.target or args.platform:
             parser.error('pack takes no target or platform')
@@ -380,7 +390,7 @@ def main():
     if args.action == 'build-native':
         build_native(args.target, args.platform)
     else:
-        run_app(args.target, args.platform, args.mode, args.simulator, 'net10' if args.net10 else 'net8')
+        run_app(args.target, args.platform, args.mode, args.simulator, 'net10' if args.net10 else 'net8', args.device)
 
 
 if __name__ == '__main__':
