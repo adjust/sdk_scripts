@@ -51,16 +51,15 @@ def build_android_aar(module, mode):
     copy_file(f'{ANDROID_SDK}/Adjust/tests/{module}/build/outputs/aar/{module}-{mode}.aar', f'{TEST_NATIVE}/Android/adjust-{module}.aar')
 
 # builds one project of the .NET SDK and drops its dll into the Unity package
-def build_dotnet(project, mode, destination):
+def build_dotnet(directory, name, mode, destination):
     require_dir(WINDOWS_SDK)
-    name = os.path.basename(project)
     info(f'Building {name} in {mode} mode ...')
-    run(['dotnet', 'build', f'{WINDOWS_SDK}/{project}/{name}.csproj', '-c', mode.capitalize(), '-f', 'netstandard2.0', '-nologo', '-v', 'minimal'])
-    copy_file(f'{WINDOWS_SDK}/{project}/bin/{mode.capitalize()}/netstandard2.0/{name}.dll', f'{destination}/{name}.dll')
+    run(['dotnet', 'build', f'{WINDOWS_SDK}/{directory}/{name}.csproj', '-c', mode.capitalize(), '-f', 'netstandard2.0', '-nologo', '-v', 'minimal'])
+    copy_file(f'{WINDOWS_SDK}/{directory}/bin/{mode.capitalize()}/netstandard2.0/{name}.dll', f'{destination}/{name}.dll')
 
 # the tests the .NET SDK can run, kept next to its own console test app
 def supported_tests():
-    source = f'{WINDOWS_SDK}/IntegrationTesting/TestAppDotNet/SupportedTests.cs'
+    source = f'{WINDOWS_SDK}/test/app/SupportedTests.cs'
     if not os.path.isfile(source):
         error(f'{source} is missing. Fix: git submodule update --init --recursive, or set ADJUST_WINDOWS_SDK_DIR')
         sys.exit(1)
@@ -71,7 +70,7 @@ def build_test_library(platform, mode):
         build_android_aar('test-library', mode)
         return
     if platform == 'windows':
-        build_dotnet('IntegrationTesting/TestLibrary', mode, f'{TEST_NATIVE}/Windows')
+        build_dotnet('test/lib', 'TestLibrary', mode, f'{TEST_NATIVE}/Windows')
         return
 
     require_dir(IOS_SDK)
@@ -252,7 +251,7 @@ def main():
 
     if args.action == 'build-native':
         if args.target == 'sdk':
-            build_dotnet('AdjustSdk.DotNet', 'release', f'{ROOT}/Assets/Adjust/Native/Windows')
+            build_dotnet('Adjust/AdjustSdk.DotNet', 'AdjustSdk.DotNet', 'release', f'{ROOT}/Assets/Adjust/Native/Windows')
         elif args.target == 'test-library':
             build_test_library(args.platform, args.mode)
         else:
@@ -269,7 +268,7 @@ def main():
                 build_android_aar('test-options', args.mode)
         if args.platform == 'windows':
             # the SDK ships inside the package, so the player gets a fresh build of it
-            build_dotnet('AdjustSdk.DotNet', 'release', f'{ROOT}/Assets/Adjust/Native/Windows')
+            build_dotnet('Adjust/AdjustSdk.DotNet', 'AdjustSdk.DotNet', 'release', f'{ROOT}/Assets/Adjust/Native/Windows')
         run_app(args.target, args.platform, args.mode, version, tests, args.il2cpp)
 
 if __name__ == '__main__':
