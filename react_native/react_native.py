@@ -2,7 +2,7 @@
 import sys
 sys.dont_write_bytecode = True
 
-import argparse, os, shutil, subprocess
+import argparse, json, os, shutil, subprocess, tempfile
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from utils import *
 
@@ -15,16 +15,24 @@ IOS_SDK = f'{ROOT}/ext/ios/sdk'
 METRO_LOG = '/tmp/react-native-adjust-metro.log'
 
 # files that make up the react-native-adjust package, alongside the android and ios dirs
-PACKAGE_FILES = ['package.json', 'react-native-adjust.podspec', 'react-native.config.js', 'index.js', 'index.d.ts']
+PACKAGE_FILES = ['package.json', 'react-native-adjust.podspec', 'react-native.config.js', 'index.js', 'index.d.ts', 'app.plugin.js']
 
 APPS = {
     'example-app': {
-        'dir': f'{ROOT}/example',
+        'dir': f'{ROOT}/example/react-native',
         'package': 'com.adjustexample',
         'deps': {
-            'react-native-adjust': '../temp',
-            'react-native-adjust-oaid': '../plugins/oaid',
+            'react-native-adjust': '../../temp',
+            'react-native-adjust-oaid': '../../plugins/oaid',
         },
+    },
+    'expo-example-app': {
+        'dir': f'{ROOT}/example/expo',
+        'package': 'com.adjust.expoexample',
+        'deps': {
+            'react-native-adjust': '../../temp',
+        },
+        'expo': True,
     },
     'test-app': {
         'dir': f'{ROOT}/test/app',
@@ -97,14 +105,24 @@ def check_setup(target, platform):
         sys.exit(1)
 
 
-def run_app(target, platform, simulator=False):
-    app = APPS[target]
-    app_dir = app['dir']
-    deps = app['deps']
+def connected_ios_udid():
+    # expo run:ios takes the UDID or the name of the phone, not the CoreDevice identifier
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'devices.json')
+        subprocess.check_call(['xcrun', 'devicectl', 'list', 'devices', '--quiet', '--json-output', path],
+                              stdout=subprocess.DEVNULL)
+        with open(path) as f:
+            devices = json.load(f)['result']['devices']
+    for device in devices:
+        hardware = device.get('hardwareProperties', {})
+        connection = device.get('connectionProperties', {})
+        if hardware.get('platform') == 'iOS' and hardware.get('reality') != 'simulated' \
+                and connection.get('pairingState') == 'paired' and connection.get('transportType'):
+            return hardware.get('udid')
+    return None
 
-    if platform == 'android':
-        run(['adb', 'uninstall', app['package']], allow_failure=True)
 
+def link_local_packages(app_dir, deps):
     # the app points at temp/, which does not exist yet, so unlink the local packages before installing
     info('Unlinking local Adjust packages ...')
     change_dir(app_dir)
@@ -121,6 +139,44 @@ def run_app(target, platform, simulator=False):
     info('Linking local Adjust packages ...')
     for path in deps.values():
         run(['yarn', 'add', path])
+
+
+def run_expo_app(app, platform, simulator=False):
+    app_dir = app['dir']
+    link_local_packages(app_dir, app['deps'])
+    remove_dir(TEMP)
+
+    # the native projects are generated from app.json and the config plugins, react-native-adjust's included
+    info('Generating native projects ...')
+    run(['npx', 'expo', 'prebuild', '--clean', '--platform', platform], env={**os.environ, 'CI': '1'})
+
+    # release builds carry the JS bundle, so no dev server is needed
+    if platform == 'android':
+        run(['npx', 'expo', 'run:android', '--variant', 'release', '--no-bundler'])
+    else:
+        cmd = ['npx', 'expo', 'run:ios', '--configuration', 'Release', '--no-bundler']
+        if not simulator:
+            udid = connected_ios_udid()
+            if udid is None:
+                error('No connected iPhone found. Plug one in and unlock it, or use --simulator.')
+                sys.exit(1)
+            cmd += ['--device', udid]
+        run(cmd)
+
+
+def run_app(target, platform, simulator=False):
+    app = APPS[target]
+    app_dir = app['dir']
+    deps = app['deps']
+
+    if platform == 'android':
+        run(['adb', 'uninstall', app['package']], allow_failure=True)
+
+    if app.get('expo'):
+        run_expo_app(app, platform, simulator)
+        return
+
+    link_local_packages(app_dir, deps)
 
     if platform == 'ios':
         change_dir(f'{app_dir}/ios')
@@ -146,11 +202,12 @@ def main():
                '  ./react_native.py build-native test-library android [debug|release]\n'
                '  ./react_native.py build-native test-options android [debug|release]\n'
                '  ./react_native.py run example-app android\n'
+               '  ./react_native.py run expo-example-app ios\n'
                '  ./react_native.py run test-app ios\n'
                '  ./react_native.py run test-app ios --simulator\n',
         formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=['build-native', 'run'])
-    parser.add_argument('target', choices=['test-library', 'test-options', 'example-app', 'test-app'])
+    parser.add_argument('target', choices=['test-library', 'test-options', 'example-app', 'expo-example-app', 'test-app'])
     parser.add_argument('platform', choices=['android', 'ios'])
     parser.add_argument('mode', nargs='?', default='debug', choices=['debug', 'release'])
     parser.add_argument('--simulator', action='store_true', help='run on a simulator instead of a connected device')
@@ -158,8 +215,8 @@ def main():
 
     if args.action == 'build-native' and args.target not in ['test-library', 'test-options']:
         parser.error('build-native takes test-library or test-options')
-    if args.action == 'run' and args.target not in ['example-app', 'test-app']:
-        parser.error('run takes example-app or test-app')
+    if args.action == 'run' and args.target not in ['example-app', 'expo-example-app', 'test-app']:
+        parser.error('run takes example-app, expo-example-app or test-app')
     if args.target == 'test-options' and args.platform == 'ios':
         parser.error('test-options exists on android only')
     if args.simulator and args.platform == 'android':
